@@ -8,6 +8,7 @@ import { parseMd, parseMdWith } from '../../shared/md'
 import { bookSchema } from '../../shared/schemas'
 import type { BookFrontmatter } from '../../shared/schemas'
 import { atomicWrite, readMd, writeMd } from '../store/atomic'
+import { coverGenre } from '../publish/cover'
 import { buildEpub } from '../publish/epub'
 import { buildGamebookPdf } from '../publish/pdf'
 import { writeReaderDir } from '../publish/reader'
@@ -561,7 +562,7 @@ export class BookStore {
       author: displayAuthor(d) ?? 'Unknown',
       writer: d.author ?? undefined,
       uuid,
-      subject: d.topic_name ?? d.genre ?? 'Fiction',
+      subject: coverGenre(d) ?? 'Fiction',
       subjects: Array.isArray(d.subjects) ? (d.subjects as string[]) : [],
       description: typeof d.blurb === 'string' ? d.blurb : '',
       year: Number(d.year ?? new Date().getFullYear()),

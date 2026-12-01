@@ -33,6 +33,15 @@ export function genreClass(opts: { topicName?: string | null; kind?: string | nu
   return 'g-literary'
 }
 
+/**
+ * The cover's genre line and the EPUB subject: the topic's name, but the book's genre for a topic the owner typed
+ * (id `my-...`, see TopicStore.add), whose name is often a whole premise rather than a genre.
+ */
+export function coverGenre(d: { topic?: string | null; topic_name?: string | null; genre?: string | null }): string | undefined {
+  const name = d.topic?.startsWith('my-') ? null : d.topic_name
+  return name ?? d.genre ?? undefined
+}
+
 export function fillCover(template: string, vars: { title: string; author: string; genre: string; year: number; genreClass: string }): string {
   const map: Record<string, string> = {
     title: escapeXml(vars.title),
