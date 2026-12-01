@@ -4,7 +4,7 @@ import path from 'node:path'
 import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { coverAuthorSize, coverPatternSvg, coverTitleSize, ORNAMENT_GENRES, ornamentSvg, PATTERN_KINDS, patternKind } from '../src/engine/publish/art'
-import { fillCover } from '../src/engine/publish/cover'
+import { coverGenre, fillCover } from '../src/engine/publish/cover'
 import { buildEpub } from '../src/engine/publish/epub'
 import { writeReaderDir } from '../src/engine/publish/reader'
 
@@ -66,6 +66,11 @@ describe('cover pattern', () => {
     expect(html).not.toContain('{{')
     expect(coverTitleSize('x'.repeat(80))).toBeLessThan(coverTitleSize('Orbit'))
     expect(coverAuthorSize('A very long author name indeed, Jr.')).toBeLessThan(coverAuthorSize('Mara Quill'))
+  })
+
+  it("shows the topic's name as the genre, but the book's genre for a topic the owner typed", () => {
+    expect(coverGenre({ topic: 'fantasy', topic_name: 'Fantasy', genre: 'quest' })).toBe('Fantasy')
+    expect(coverGenre({ topic: 'my-after-petra', topic_name: 'After Petra threw the soother', genre: 'whimsical fantasy' })).toBe('whimsical fantasy')
   })
 })
 

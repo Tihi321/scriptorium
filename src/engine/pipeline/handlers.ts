@@ -7,7 +7,7 @@ import { displayAuthor } from '../../shared/byline'
 import type { FactoryConfig, FormatEntry, QualityConfig } from '../../shared/schemas'
 import { briefOf, briefPromptText } from '../../shared/brief'
 import { parseMd } from '../../shared/md'
-import { genreClass, writeCoverHtml } from '../publish/cover'
+import { coverGenre, genreClass, writeCoverHtml } from '../publish/cover'
 import { parseScreenplay, runtimeOf } from '../publish/screenplay'
 import { writeVnPack } from '../publish/vnPack'
 import type { ModelInfo } from '../models/registry'
@@ -1449,7 +1449,7 @@ Build the outline on these facts: the period, places, jobs, distances and durati
       open_threads: openThreads.map((t) => `${t.id}: ${t.text}`),
       genre_class: cls
     }))
-    await writeCoverHtml(d.dataDir, slug, { title, author: displayAuthor(book) ?? 'Unknown', genre: book.topic_name ?? book.genre, year, genreClass: cls })
+    await writeCoverHtml(d.dataDir, slug, { title, author: displayAuthor(book) ?? 'Unknown', genre: coverGenre(book) ?? '', year, genreClass: cls })
     await made(slug, run)
     if (d.memory.ready()) {
       try {
