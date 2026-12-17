@@ -20,7 +20,7 @@ import { puzzlesOf } from '../pipeline/puzzles'
 import { agentSummary, bookSummary, ideaSummary, modelSummaries, roleDefaults, seriesSummary, serverStatuses, topicSummary } from '../summary'
 import { bookRefs, seriesMembers } from '../store/series'
 import { TOPIC_KINDS } from '../store/topics'
-import { ideaBlock, ideaBlocks } from '../pipeline/ideaBlock'
+import { allIdeaBlocks } from '../pipeline/lines'
 
 /** A mistake in what the agent sent: shown to it as a tool error. */
 class ToolError extends Error {}
@@ -145,7 +145,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
   server.registerTool(
     'factory_status',
     {
-      description: 'Overview of the factory: dataDir (the absolute path of the data folder), paused or not, spend against the caps, local model servers, running jobs, `limitedModels` (models set aside until their usage limit resets: {model, until, message}), `quotaWarnings` ({kind: usage-limit | day-full | day-nearly-full, ref, until, detail, books}: a model set aside for a usage limit, a provider whose daily requests are used up or at 80% of its rpd, each with the in-progress books whose jobs it serves; subscription providers (the ACP proxy, client) report no remaining quota, so there is no early warning for them: a usage-limit entry appears when the limit is reached, or when the proxy reports the provider exhausted), `blocked` (queued jobs no model can take now, each with the reason: a server down, a day used up, a rate limit, every slot busy), `lastResort` (the model of `last_resort_model` that takes a job when every model of its role is down or used up for the day, or null), `blockedIdeas` ({slug, reason, fix}: open generated ideas that cannot start because their topic is off, full or missing; "mark it as yours" or fix the topic), `providers` (`dayFull`, `resetsAt`, `down` per provider), `embeddings` (the embedding model and whether its server is down, null when none), books per stage, agents busy and idle, and clientTasks (model requests waiting for you, or leased to you, on a `client` model).',
+      description: 'Overview of the factory: dataDir (the absolute path of the data folder), paused or not, spend against the caps, local model servers, running jobs, `limitedModels` (models set aside until their usage limit resets: {model, until, message}), `quotaWarnings` ({kind: usage-limit | day-full | day-nearly-full, ref, until, detail, books}: a model set aside for a usage limit, a provider whose daily requests are used up or at 80% of its rpd, each with the in-progress books whose jobs it serves; subscription providers (the ACP proxy, client) report no remaining quota, so there is no early warning for them: a usage-limit entry appears when the limit is reached, or when the proxy reports the provider exhausted), `blocked` (queued jobs no model can take now, each with the reason: a server down, a day used up, a rate limit, every slot busy), `lastResort` (the model of `last_resort_model` that takes a job when every model of its role is down or used up for the day, or null), `blockedIdeas` ({slug, reason, fix}: open stories that cannot start (a topic block or a line block): a generated idea whose topic is off, full or missing ("mark it as yours" or fix the topic), or a story whose line file or reference is missing), `providers` (`dayFull`, `resetsAt`, `down` per provider), `embeddings` (the embedding model and whether its server is down, null when none), books per stage, agents busy and idle, and clientTasks (model requests waiting for you, or leased to you, on a `client` model).',
       annotations: READ
     },
     run(async () => {
@@ -169,7 +169,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
         maxArticlesInProgress: engine.factory.max_articles_in_progress,
         openStories: (await engine.ideas.open()).filter((i) => i.data.source === 'user').length,
         // open generated ideas that cannot start (their topic is off, full or missing): the reason and the fix
-        blockedIdeas: [...ideaBlocks(await engine.ideas.open(), await topics())].map(([slug, b]) => ({ slug, ...b })),
+        blockedIdeas: [...(await allIdeaBlocks(engine.dataDir, await engine.ideas.open(), await topics()))].map(([slug, b]) => ({ slug, ...b })),
         clientTasks: engine.clientQueue.counts(),
         // queued jobs that no model can take now (a server down, a day used up, a rate limit, every slot busy), and the providers behind it
         blocked: engine.scheduler.blockedJobs(),
@@ -535,10 +535,11 @@ export function registerTools(server: McpServer, engine: Engine): void {
     run(async ({ status, source }: { status?: 'open' | 'used' | 'all'; source?: 'user' | 'generated' | 'all' }) =>
       (async () => {
         const [all, tp] = [await engine.ideas.list(), await topics()]
+        const blocks = await allIdeaBlocks(engine.dataDir, all, tp)
         return all
           .filter((i) => (status ?? 'open') === 'all' || i.data.status === (status ?? 'open'))
           .filter((i) => !source || source === 'all' || i.data.source === source)
-          .map((i) => ideaSummary(i, ideaBlock(i, tp)))
+          .map((i) => ideaSummary(i, blocks.get(i.slug) ?? null))
           .map(({ brief: _b, ...row }) => row)
       })()
     )
@@ -589,11 +590,13 @@ export function registerTools(server: McpServer, engine: Engine): void {
           .optional()
           .describe('A mystery with puzzles (format "mystery-puzzle-visual-novel"): the puzzles, each as VN Studio makes them (vno_puzzle_generate): {key, kind: "murdle", title?, core (the whole core), names (item id -> name in the story), text (clue id and "murder" -> the canonical sentence)}; for a testimony also {testimony: {witness, breaks: [{statement, evidence}], evidence: [{key, description}]}}. Scriptorium keeps them as bible/puzzles.md, the outline places each in a chapter and the writers plant the clues (docs/visual-novel.md "Puzzles")'),
         byline: z.string().optional().describe('The name the book shows as its author on the cover, in the EPUB and on its title page (e.g. the owner). Left out: the byline default of config/settings.md, else the pen name of the writer agent. The agent stays named in the credits line'),
+        line: z.string().optional().describe('A book line: the id of a file in prompts/_lines/ with the rules for this kind of book (every agent of the book gets them). The story does not start while the file is missing'),
+        lineRef: z.string().optional().describe('The reference of the line (a file refs/<folder>/<id>.md, the folder named by the line file): reference notes and a list of names the book must not use. Needed when the line names a refs folder'),
         models: modelsSchema.optional().describe('Models for this book only, role -> a provider/model or an ordered list of them, e.g. {"writer": "client/claude-code", "publisher": ["acp/antigravity/gemini-4-argon", "acp/claude/claude-sonnet-5"]}. Its jobs of that role try them in order first; any agent of the role takes them. A job a shared fallback answers instead writes a DEVIATION line to the book log and `modelDeviations` in get_book')
       }
     },
     run(
-      async (a: { title?: string; premise?: string; plot?: string; characters?: z.infer<typeof characterSchema>[]; setting?: string; style?: string; sections?: z.infer<typeof sectionSchema>[]; format?: string; topic?: string; genre?: string; series?: string; humanize?: boolean; noLocalFallback?: boolean; byline?: string; puzzles?: PuzzleEntry[]; models?: RoleModels }) => {
+      async (a: { title?: string; premise?: string; plot?: string; characters?: z.infer<typeof characterSchema>[]; setting?: string; style?: string; sections?: z.infer<typeof sectionSchema>[]; format?: string; topic?: string; genre?: string; series?: string; humanize?: boolean; noLocalFallback?: boolean; byline?: string; line?: string; lineRef?: string; puzzles?: PuzzleEntry[]; models?: RoleModels }) => {
         checkFormat(a.format)
         await checkTopic(a.topic)
         await checkSeries(a.series)
@@ -614,6 +617,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
           ...(a.humanize === false ? { humanize: false } : {}),
           ...(a.noLocalFallback === true ? { noLocalFallback: true } : {}),
           ...(a.byline?.trim() ? { byline: a.byline.trim() } : {}),
+          ...(a.line?.trim() ? { line: a.line.trim(), ...(a.lineRef?.trim() ? { lineRef: a.lineRef.trim() } : {}) } : {}),
           ...(a.puzzles?.length ? { puzzles: a.puzzles } : {}),
           ...(a.models && Object.keys(normModels(a.models)).length ? { models: normModels(a.models) } : {})
         }

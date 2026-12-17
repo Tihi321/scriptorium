@@ -393,6 +393,9 @@ export const ideaSchema = z.looseObject({
   byline: z.string().optional(),
   /** Slug of a published book this story adapts (a visual novel script of a prose book). The story waits until that book is published. */
   source_book: z.string().optional(),
+  /** SCP-76: the book line this story is on (a file prompts/_lines/<line>.md) and its reference (refs/<folder>/<line_ref>.md). Copied to the book. */
+  line: z.string().optional(),
+  line_ref: z.string().optional(),
   /** The puzzle cores of a mystery with puzzles (see src/shared/puzzles.ts), handed over by the hub. */
   puzzles: z.array(z.unknown()).optional(),
   created: z.string().optional()
@@ -424,6 +427,9 @@ export const bookSchema = z.looseObject({
   series_index: z.number().int().positive().optional(),
   /** Slug of the published book this book adapts into a visual novel script (copied from the story). */
   source_book: z.string().optional(),
+  /** SCP-76: the book line and reference (copied from the story): the line's rules and the reference notes go to every agent of the book. */
+  line: z.string().optional(),
+  line_ref: z.string().optional(),
   /** A newspaper article (copied from the format's `article` flag): no cover and no EPUB, an `out/article.html` page instead. */
   article: z.boolean().optional(),
   /** Articles: the headline and the standfirst (the one-sentence summary under it). Set by the architect, final from the publisher. */

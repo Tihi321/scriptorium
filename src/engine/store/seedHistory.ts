@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 
 export const SEED_HISTORY: Record<string, string[]> = {
   "prompts/_choices.md": ['51ca9c46182d065e', '5ae7db97f21e1570', '77010e07d778bde9'],
-  "prompts/_rules.md": ['91823dcc63208d30'],
+  "prompts/_rules.md": ['91823dcc63208d30', '9cd43d27c47e45fa'],
   "prompts/architect/outline.md": ['8cd5287e94667030', 'b18d2610611331ec'],
   "prompts/architect/outline_article.md": ['643b51a861eafd7f', 'eb5de5e691b05e8a'],
   "prompts/architect/outline_nf.md": ['ca6e814fe99ba2e1', 'f97de5624de8928a'],

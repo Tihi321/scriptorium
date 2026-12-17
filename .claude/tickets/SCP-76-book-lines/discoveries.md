@@ -1,0 +1,1 @@
+- 2026-12-17 implementer: scripts/seed-hashes.mjs writes seedHistory.ts with LF while the repo's .ts files are CRLF, so git warns on every run (src/engine/store/seedHistory.ts) - suggested: keep the file's existing line endings in the script, or add a .gitattributes rule.

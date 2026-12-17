@@ -20,7 +20,8 @@ import type { IdeaFile, IdeaStore } from '../store/ideas'
 import { bookRefs, waitingStories } from '../store/series'
 import type { BookRef, SeriesStore } from '../store/series'
 import { ARTICLE_KIND } from '../store/topics'
-import { hasRoom, ideaBlocks } from './ideaBlock'
+import { hasRoom } from './ideaBlock'
+import { allIdeaBlocks, bookAvoidHits, lineBlocks } from './lines'
 import type { TopicRow, TopicsFile } from '../store/topics'
 import { ideaSummaries, seriesSummaries } from '../summary'
 import { countInProgress, countWords } from './books'
@@ -526,7 +527,9 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
     const open = await countInProgress(d.books, only)
     const room: SlotRoom = { books: open.books < d.getFactory().max_books_in_progress, articles: open.articles < d.getFactory().max_articles_in_progress }
     if (!room.books && !room.articles) return { result: 'enough books in progress already' }
-    const pick = pickNext((await d.ideas.list()).filter((i) => !only || i.slug === only), await d.topics.read(), formats, await bookRefs(d.books), room, ctx.job.idea, new Set(), !only)
+    const startIdeas = (await d.ideas.list()).filter((i) => !only || i.slug === only)
+    // a story whose line file or reference is missing does not start (SCP-76)
+    const pick = pickNext(startIdeas, await d.topics.read(), formats, await bookRefs(d.books), room, ctx.job.idea, new Set((await lineBlocks(d.dataDir, startIdeas)).keys()), !only)
     if (!pick) return { result: 'nothing to start' }
     const { idea, topic } = pick
     // an adaptation (a story with `source_book`) is a visual novel script: only the script formats are open to it
@@ -620,6 +623,7 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
         ...(idea?.data.humanize === false ? { humanize: false } : {}),
         ...(idea?.data.no_local_fallback === true ? { no_local_fallback: true } : {}),
         ...(idea?.data.source_book ? { source_book: idea.data.source_book } : {}),
+        ...(idea?.data.line ? { line: idea.data.line, ...(idea.data.line_ref ? { line_ref: idea.data.line_ref } : {}) } : {}),
         ...(byline ? { byline } : {}),
         target_words: target,
         ...(sourceWords ? { target_from_source_words: sourceWords } : {}),
@@ -637,7 +641,7 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
       await writeMd(d.books.file(slug, 'brief.md'), { ...kept, kind: 'brief', idea: idea.slug }, '\n' + idea.body + '\n')
       await d.ideas.markUsed(idea, slug)
       const [all, topics] = [await d.ideas.list(), await d.topics.read()]
-      d.emit({ type: 'ideas.updated', ideas: ideaSummaries(all, 10, ideaBlocks(all, topics)) })
+      d.emit({ type: 'ideas.updated', ideas: ideaSummaries(all, 10, await allIdeaBlocks(d.dataDir, all, topics)) })
       if (idea.data.series) {
         // the series lists its books in the order they were started
         await d.series.addBook(idea.data.series, slug)
@@ -1155,6 +1159,18 @@ Build the outline on these facts: the period, places, jobs, distances and durati
           ctx.log(`puzzle check: ${found.length} problem(s)`)
         }
       }
+      // a book on a line with an avoid list (SCP-76): the engine's own whole-word scan of the text makes the originality review say revise, whatever the model said
+      if (role === 'originality-checker') {
+        const act = actN && fmt.long ? (await d.books.acts(slug)).find((a) => a.n === Number(actN)) : undefined
+        const hits = await bookAvoidHits(d.dataDir, slug, book, await d.books.chapters(slug), act?.chapters)
+        if (hits.length) {
+          verdict = 'revise'
+          reviewNotes = `The engine's name check found ${hits.length} name(s) or term(s) from the avoid list of this book's line (see the problems). Remove or replace each one. ${reviewNotes}`.trim()
+          reviewProblems = [...hits.map((h) => `${h.where}: uses "${h.term}", which the rules for this book forbid. Replace it.`), ...reviewProblems]
+          reviewChapters = [...new Set([...reviewChapters, ...hits.map((h) => h.chapter).filter((c): c is number => c !== null)])]
+          ctx.log(`avoid scan: ${hits.length} hit(s): ${hits.map((h) => `${h.where} "${h.term}"`).join(', ')}`)
+        }
+      }
       const missing = dims.filter((x) => !(x in scores))
       if (missing.length) throw new Error(`the review is missing the score(s): ${missing.join(', ')}`)
       const name = actN ? `act-${actN}-${role}-r${round}.md` : `book-${role}-r${round}.md`
@@ -1345,6 +1361,12 @@ Build the outline on these facts: the period, places, jobs, distances and durati
     const roles = [...reviewersFor(fmt), ...(fmt.long ? [THREAD_CHECK] : [])]
     const reviews = (await loadReviews(d, slug, round)).filter((r) => roles.includes(r.role))
     const decision = decide(reviews, d.getQuality())
+    // a book on a line never publishes with a name from its avoid list in the text, even when the quality gate does not list the originality checker (SCP-76)
+    const avoided = await bookAvoidHits(d.dataDir, slug, book, await d.books.chapters(slug))
+    if (avoided.length) {
+      decision.publish = false
+      decision.reasons.push(`the text still uses ${avoided.length} name(s) or term(s) the rules for this book forbid: ${[...new Set(avoided.map((h) => h.term))].join(', ')}`)
+    }
 
     if (!decision.publish) {
       if (book.topic) await d.topics.adjust(book.topic, { inProgress: -1 })

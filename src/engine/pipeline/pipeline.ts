@@ -18,6 +18,7 @@ import { FactBase } from '../memory/factbase'
 import { registerResearchHandlers } from './researchHandlers'
 import { parseScreenplay, runtimeOf } from '../publish/screenplay'
 import type { PipelineDeps } from './handlers'
+import { lineBlocks } from './lines'
 import type { JobStore } from '../queue/jobs'
 import type { IdeaFile } from '../store/ideas'
 
@@ -532,6 +533,11 @@ export class Pipeline {
       if (n < 3) continue
       skip.add(slug)
       this.warnOnce(`start-failing:${slug}`, `starting the story "${ideas.find((i) => i.slug === slug)?.title ?? slug}" failed ${n} times. It is skipped; the other stories still start. Remove its failed jobs in jobs/failed/ (eic--start--*) or edit the story to try it again.`)
+    }
+    // a story whose line file or reference is missing does not start (SCP-76); the idea list shows the reason
+    for (const [slug, b] of await lineBlocks(this.o.dataDir, ideas)) {
+      skip.add(slug)
+      this.warnOnce(`line-block:${slug}`, `the story "${ideas.find((i) => i.slug === slug)?.title ?? slug}" does not start: ${b.reason}. Fix: ${b.fix}.`)
     }
     const pick = pickNext(ideas, await this.o.topics.read(), this.o.getFormats(), await bookRefs(this.o.books), room, undefined, skip, !only)
     if (!pick) {

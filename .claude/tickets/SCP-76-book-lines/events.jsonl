@@ -1,0 +1,7 @@
+{"ts":"2026-12-17T16:07:11Z","actor":"implement","type":"implement.started","request":null,"ticket":"SCP-76-book-lines","detail":"branch SCP-76_book-lines"}
+{"ts":"2026-12-17T16:07:36Z","actor":"implement","type":"slice.started","request":null,"ticket":"SCP-76-book-lines","detail":"one implementer, all tasks","data":{"tasks":["T1","T2","T3","T4","T5","T6","T7"]}}
+{"ts":"2026-12-17T16:13:08Z","actor":"implement","type":"slice.done","request":null,"ticket":"SCP-76-book-lines","detail":"T1-T7 done; tsc, eslint, 778 tests pass","data":{"tasks":["T1","T2","T3","T4","T5","T6","T7"]}}
+{"ts":"2026-12-17T16:13:39Z","actor":"implement","type":"verify.passed","request":null,"ticket":"SCP-76-book-lines","detail":"tsc, eslint, vitest 778 + recovery pass"}
+{"ts":"2026-12-17T16:30:58Z","actor":"implement","type":"verify.passed","request":null,"ticket":"SCP-76-book-lines","detail":"after avoid:off fix: tsc x2, eslint, 778 + recovery pass"}
+{"ts":"2026-12-17T16:30:58Z","actor":"implement","type":"changelog.written","request":null,"ticket":"SCP-76-book-lines","detail":"changelog.md"}
+{"ts":"2026-12-17T16:30:58Z","actor":"implement","type":"ticket.done","request":null,"ticket":"SCP-76-book-lines","detail":"implemented, uncommitted"}
