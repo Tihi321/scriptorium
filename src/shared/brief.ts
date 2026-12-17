@@ -49,6 +49,9 @@ export interface StoryBrief {
   noLocalFallback?: boolean
   /** The name shown as the author of the book made from this story (frontmatter `byline`, copied to book.md). Unset: the default of settings.md, else the writer's pen name. */
   byline?: string
+  /** The book line (frontmatter `line`, a file prompts/_lines/<line>.md) and its reference (`line_ref`, refs/<folder>/<line_ref>.md): the rules of this kind of book. Both are copied to book.md. */
+  line?: string
+  lineRef?: string
   /** The puzzles of a mystery with puzzles (frontmatter `puzzles`): VN Studio's puzzle cores with names and canonical clue sentences. Not part of the text. */
   puzzles?: PuzzleEntry[]
 }
@@ -173,6 +176,10 @@ export function briefOf(data: Record<string, unknown>, body: string): StoryBrief
   if (byline) brief.byline = byline
   const sourceBook = str(data.source_book)
   if (sourceBook) brief.sourceBook = sourceBook
+  const line = str(data.line)
+  if (line) brief.line = line
+  const lineRef = str(data.line_ref)
+  if (lineRef) brief.lineRef = lineRef
   const puzzles = parsePuzzleEntries(data.puzzles)
   if (puzzles.length) brief.puzzles = puzzles
   const rm = data.role_models

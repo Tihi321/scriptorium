@@ -3,6 +3,7 @@ import path from 'node:path'
 import { parseMd } from '../../shared/md'
 import type { ChatMessage } from '../models/types'
 import type { JobContext } from '../queue/scheduler'
+import { bookLine, lineSystemText } from './lines'
 
 /** Replaces `{{name}}` with the value. A name without a value becomes an empty string. */
 export function render(template: string, vars: Record<string, string | number | undefined | null>): string {
@@ -82,8 +83,10 @@ export async function buildMessages(
   vars: Record<string, string | number | undefined | null>
 ): Promise<{ messages: ChatMessage[]; version: string; /** The template body before the variables are filled in (for `instructionLines`). */ template: string }> {
   const [prompt, rules] = await Promise.all([loadPrompt(dataDir, role, task), loadRules(dataDir)])
-  const version = ctx.usedTemplate(rules.raw + '\n' + prompt.raw)
-  const system = `${rules.body}\n\n## Your persona\n${ctx.agent.persona.trim()}`
+  // a job on a book that is on a line (SCP-76) gets the line's rules and reference notes after the shared rules; other jobs are unchanged
+  const line = ctx.job.book ? await bookLine(dataDir, ctx.job.book) : null
+  const version = ctx.usedTemplate(rules.raw + '\n' + prompt.raw + (line ? '\n' + line.line.raw + (line.ref ? '\n' + line.ref.raw : '') : ''))
+  const system = `${rules.body}\n\n${line ? lineSystemText(line) + '\n\n' : ''}## Your persona\n${ctx.agent.persona.trim()}`
   return {
     version,
     template: prompt.body,
