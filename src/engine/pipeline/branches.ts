@@ -45,8 +45,12 @@ export function checkBranches(chapters: BranchChapter[]): BranchChapter[] {
   for (const c of out) if (reached.has(c.n)) for (const ch of c.choices ?? []) reached.add(ch.to)
   const lost = out.filter((c) => !reached.has(c.n)).map((c) => c.n)
   if (lost.length) throw new Error(`no choice leads to chapter(s) ${lost.join(', ')}: every chapter but the first must be reached by a choice from an earlier chapter`)
-  if (out.filter((c) => !c.choices).length < 2) throw new Error('the story with choices needs at least two endings (chapters without choices)')
-  if (!out.some((c) => (c.choices?.length ?? 0) >= 2)) throw new Error('the story with choices has no chapter that ends with two or more choices')
+  const endings = out.filter((c) => !c.choices).map((c) => c.n)
+  if (endings.length < 2) throw new Error(`the story with choices needs at least two endings (chapters without choices), but only chapter(s) ${endings.join(', ') || 'none'} have none`)
+  if (!out.some((c) => (c.choices?.length ?? 0) >= 2)) {
+    const single = out.filter((c) => c.choices).map((c) => c.n)
+    throw new Error(`the story with choices has no chapter that ends with two or more choices (chapter(s) ${single.join(', ')} have only one)`)
+  }
   return out
 }
 

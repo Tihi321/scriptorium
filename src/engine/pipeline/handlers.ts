@@ -815,7 +815,34 @@ Build the outline on these facts: the period, places, jobs, distances and durati
     const mapOf = (i: number) => (sourceMap?.[i]?.length ? { source_chapters: sourceMap[i] } : {})
     let numbered: BranchChapter[] = chapters.map((c, i) => ({ n: i + 1, title: c.title.trim(), summary: c.summary.trim(), ...mapOf(i) }))
     // a story with choices: bad choices are dropped, and a map a reader can't get through fails the job (it is planned again)
-    if (fmt.choices) numbered = checkBranches(chapters.map((c, i) => ({ n: i + 1, title: c.title.trim(), summary: c.summary.trim(), choices: c.choices, ending: c.ending, ...mapOf(i) })))
+    if (fmt.choices) {
+      const branchMap = (list: typeof chapters) => checkBranches(list.map((c, i) => ({ n: i + 1, title: c.title.trim(), summary: c.summary.trim(), choices: c.choices, ending: c.ending, ...mapOf(i) })))
+      try {
+        numbered = branchMap(chapters)
+      } catch (e) {
+        // once: ask again with the previous outline and the exact rule it breaks; still broken -> fail as before (the job is planned again)
+        const why = (e as Error).message
+        ctx.log(`the chapter map is broken (${why}): asking the architect once to fix it`)
+        const fixed = await chatJson(
+          ctx,
+          [
+            ...messages,
+            { role: 'assistant', content: JSON.stringify(r.value).slice(0, 40000) },
+            {
+              role: 'user',
+              content: `The chapter map of this outline breaks this rule: ${why}. Reply with the whole outline again as one JSON object in the same format, with the choices fixed so that the rule holds. Keep the chapters, the characters and the rest as they are.`
+            }
+          ],
+          schema,
+          { maxTokens: fmt.long ? 12000 : 6000 }
+        )
+        run.addJson(fixed.cost, fixed.chat.model)
+        chapters = fixed.value.chapters
+        if (chapters.length > fmt.chapters[1]) chapters = chapters.slice(0, fmt.chapters[1])
+        numbered = branchMap(chapters)
+        r = fixed
+      }
+    }
     const acts = fmt.long ? splitActs(numbered.length) : undefined
     await writeMd(d.books.file(slug, 'outline.md'), { kind: 'outline', round, chapters: numbered, ...(acts ? { acts } : {}) }, renderOutlineBody(numbered, acts, !!fmt.choices))
     // a mystery with puzzles: the puzzles of the brief go to bible/puzzles.md, each placed in the chapter the architect named (else spread over the later chapters)

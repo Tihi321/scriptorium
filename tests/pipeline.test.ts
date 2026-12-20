@@ -325,6 +325,29 @@ describe('bedtime story, mock e2e', () => {
     expect(await readFile(path.join(env.dir, 'books', slug, 'out', 'reader', 'chapter-01.xhtml'), 'utf8')).toContain('class="vn-')
   }, 90000)
 
+  it('a story with choices whose chapter map is broken is asked once more, with the previous outline and the exact rule', async () => {
+    env = await makePipelineEnv({
+      activate: ['jvn-animal-friends'],
+      format: 'kids-choice-visual-story',
+      brokenBranches: true,
+      beforeStart: async (dir) => {
+        const file = path.join(dir, 'config', 'formats.md')
+        const doc = parseMd(await readFile(file, 'utf8'))
+        const formats = (doc.data.formats as { id: string }[]).map((f) => (f.id === 'kids-choice-visual-story' ? { ...f, words: [1200, 4000], chapters: [4, 4] } : f))
+        await writeMd(file, { ...doc.data, formats }, doc.body)
+      }
+    })
+    const slug = (await waitStage(env, 'published'))!
+    const outline = await parseMdFile(path.join(env.dir, 'books', slug, 'outline.md'))
+    const chapters = outline.data.chapters as { choices?: { to: number }[] }[]
+    expect(chapters.map((c) => c.choices?.map((x) => x.to))).toEqual([[2, 3], [4], undefined, undefined])
+    expect(env.counters.calls.outline).toBe(2)
+    expect(env.counters.branchRepairs).toHaveLength(1)
+    const sent = env.counters.branchRepairs[0]!
+    expect(sent.at(-2)![0]).toBe('assistant')
+    expect(sent.at(-1)![1]).toContain('breaks this rule: no choice leads to chapter(s) 3')
+  }, 90000)
+
   it('a children\'s visual story with choices branches: writers see their path, chapters end with choice links', async () => {
     env = await makePipelineEnv({
       activate: ['jvn-animal-friends'],
