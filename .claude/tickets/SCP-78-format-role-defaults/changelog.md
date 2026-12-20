@@ -44,3 +44,11 @@ Commit status: committed on branch (4b8c1a8, fb30187), not merged, not pushed.
 - Finding: `start_book` writes the format style into `brief.md` for a generated idea too, but `books.brief()` returned null for `source: generated`, so no agent saw it.
 - Fix (`src/engine/pipeline/books.ts`, `brief()`): for a generated source, return an empty brief carrying only `style` (null when there is no style). Why this and not bible/style.md: a story's style reaches the agents only through `brief()` (`briefPromptText`), so the format style takes the same route; bible/style.md is the architect's own output and is not seeded from the owner's style. The null stays for everything else, because a generated idea's premise, plot and characters are model-written, not the owner's, and must not be treated as fixed ("keep its title, characters...").
 - Test: `tests/pipeline.test.ts`, one test on `BookStore.brief()` (generated with style gives style only; generated without gives null; user brief unchanged).
+
+## Live step 2026-12-20
+
+- Merged to master as b4360eb (no-ff), pushed (aad7010..b4360eb). On master: typecheck pass, vitest 61 files / 783 tests, test:recovery 1 test.
+- Scriptorium not running, `index/engine.lock` absent. Backup: `C:/Users/Infplane/Scriptorium/config/formats.md.bak-scp78`.
+- `formats.md` diff: +20 lines in `novella` (14 roles, style), +20 in `kids-picture-book` (16 roles incl. child-safety-reviewer and read-aloud-reviewer, style), +19 in `idea-fable` (14 roles, style); each block sits just before `guidance`. Nothing else changed; LF endings kept.
+- Validation (`.claude/temp/validate-scp78.ts`, merged master `parseMdWith` + `formatsSchema`): 26 formats parse; style length 300 / 387 / 212; every role is in `ROLES` and in `config/roles.md`; all 5 model refs appear in the live config (providers.md lists luna, hydrogen, sonnet; opus and neon are not in providers.md, they come from discovery and appear in roles.md and budget.md).
+- UNTESTED: real Scriptorium start, the unknown role/model warning log, a new book showing `source: format` in the Models row.
