@@ -155,6 +155,14 @@ export interface ModelDeviation {
   reason: string
 }
 
+/** SCP-78: where a role's models come from for one book, first match wins: the book's own list, the format's defaults copied into the book, a hired agent's model, the role's list in roles.md, the shared fallbacks. */
+export type EffectiveModelSource = 'book' | 'format' | 'agent' | 'role' | 'global'
+
+export interface EffectiveModel {
+  models: string[]
+  source: EffectiveModelSource
+}
+
 export interface BookSummary {
   slug: string
   title: string
@@ -185,6 +193,8 @@ export interface BookSummary {
   reasons: string[]
   /** Jobs a shared fallback answered instead of the book's own models for a role, newest last (at most 20); empty when none. */
   modelDeviations: ModelDeviation[]
+  /** SCP-78: the roles the book sets itself (`role_models`): their models and whether they were set by hand (`book`) or copied from the format's defaults (`format`). Empty when none. */
+  roleModels: Record<string, { models: string[]; source: 'book' | 'format' }>
   /** `no_local_fallback` in book.md: models on this machine outside the book's own list are never used for its jobs (SCP-62). */
   noLocalFallback: boolean
   /** Who worked on it (from made.md): per agent, its role, finished jobs, the models it used and what it cost. */

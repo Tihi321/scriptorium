@@ -510,6 +510,15 @@ describe('MCP book models', () => {
     expect(upd.isError).toBe(false)
     expect(parseMd(await readFile(path.join(env.dir, 'ideas', 'the-bell.md'), 'utf8')).data.role_models).toBeUndefined()
 
+    // SCP-78: a format's models and style fill what the call leaves out (the writer the call gave stays)
+    const fmt = env.engine.formats.find((f) => f.enabled)!
+    env.engine.formats = env.engine.formats.map((f) => (f.id === fmt.id ? { ...f, models: { writer: 'loc/m1', humanizer: 'loc/m1' }, style: 'Plain and warm.' } : f))
+    await call(c, 'add_story', { title: 'The Gong', premise: 'A gong.', format: fmt.id, models: { writer: 'client/claude-code' } })
+    const gong = parseMd(await readFile(path.join(env.dir, 'ideas', 'the-gong.md'), 'utf8'))
+    expect(gong.data.role_models).toEqual({ writer: 'client/claude-code', humanizer: 'loc/m1' })
+    expect(gong.data.format_defaults).toEqual({ format: fmt.id, roles: ['humanizer'], style: true })
+    expect(gong.body).toContain('## Style\n\nPlain and warm.')
+
     await makeBook(env, 'running-book', 'drafting')
     await makeBook(env, 'rejected-book', 'rejected')
     await makeBook(env, 'done-book', 'published')
@@ -523,6 +532,37 @@ describe('MCP book models', () => {
     expect((await call(c, 'set_book_model', { book: 'running-book', role: 'nobody', model: 'loc/m1' })).raw).toMatch(/unknown role/)
     expect((await call(c, 'set_book_model', { book: 'nobody', role: 'writer', model: null })).isError).toBe(true)
     expect((await call(c, 'set_book_model', { book: 'running-book', role: 'writer', model: null })).data.roleModels).toEqual({})
+  })
+
+  it('get_book effectiveModels names the source of each role; set_book_model on a format role makes it the book\'s; an old book has no format source (SCP-78)', async () => {
+    env = await makeEnv({
+      providers: [{ id: 'loc', local: true, models: ['m1'] }, { id: 'client', kind: 'client', models: ['claude-code'] }],
+      roles: { writer: ['loc/m1'], humanizer: ['loc/m1'], publisher: ['loc/m1'], 'editor-in-chief': [], archivist: [] },
+      agents: [{ role: 'editor-in-chief', name: 'Ann', model: 'client/claude-code' }],
+      paused: true
+    })
+    mcp = await startMcpServer({ engine: env.engine, config: { enabled: true, host: '127.0.0.1', port: 0, tokenEnv: 'SCRIPTORIUM_TEST_MCP_TOKEN_UNSET' }, log: () => undefined })
+    const c = await connect(mcp!.url)
+    env.engine.formats = env.engine.formats.map((f) => (f.id === 'novel' ? { ...f, models: { writer: 'client/claude-code' } } : f))
+    const base = { stage: 'drafting', format: 'novel', target_words: 5000 }
+    await env.engine.books.create('marked', { ...base, title: 'Marked', role_models: { writer: 'client/claude-code', humanizer: 'client/claude-code' }, format_defaults: { format: 'novel', roles: ['humanizer'], style: false } }, '')
+    await env.engine.books.create('old', { ...base, title: 'Old' }, '')
+    const eff = (await call(c, 'get_book', { book: 'marked' })).data.effectiveModels
+    expect(Object.fromEntries(Object.entries(eff).map(([r, v]) => [r, (v as { source: string }).source]))).toEqual({
+      writer: 'book',
+      humanizer: 'format',
+      'editor-in-chief': 'agent',
+      publisher: 'role',
+      archivist: 'global'
+    })
+    expect(eff.humanizer.models).toEqual(['client/claude-code'])
+    expect(eff.publisher.models).toEqual(['loc/m1'])
+    // the old book has no marker: the format's writer default does not reach it
+    expect((await call(c, 'get_book', { book: 'old' })).data.effectiveModels.writer).toMatchObject({ source: 'role', models: ['loc/m1'] })
+    // a role set by hand is the book's, and the marker goes
+    await call(c, 'set_book_model', { book: 'marked', role: 'humanizer', model: 'loc/m1' })
+    expect((await call(c, 'get_book', { book: 'marked' })).data.effectiveModels.humanizer).toMatchObject({ source: 'book', models: ['loc/m1'] })
+    expect((await env.engine.books.read('marked'))!.data.format_defaults).toBeUndefined()
   })
 
   it('set_book_model takes an ordered list, and a job a shared fallback answers writes a DEVIATION line and modelDeviations (SCP-61)', async () => {

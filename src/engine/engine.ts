@@ -1,12 +1,13 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { emptyBrief } from '../shared/brief'
+import { applyFormatDefaults } from '../shared/formatDefaults'
 import { displayAuthor } from '../shared/byline'
 import type { StoryBrief } from '../shared/brief'
-import type { Command, EngineEvent, IdeaSummary, ModelDeviation, QuotaWarning, SeriesSummary, SettingsSummary, SnapshotEvent } from '../shared/protocol'
+import type { Command, EffectiveModel, EngineEvent, IdeaSummary, ModelDeviation, QuotaWarning, SeriesSummary, SettingsSummary, SnapshotEvent } from '../shared/protocol'
 import { parseMdWith } from '../shared/md'
 import { factorySchema, formatsSchema, qualitySchema, roleModelList, roleModelValueOf, ROLES, settingsSchema } from '../shared/schemas'
-import type { FactoryConfig, FormatEntry, QualityConfig, RoleModels, SettingsConfig } from '../shared/schemas'
+import type { FactoryConfig, FormatDefaults, FormatEntry, QualityConfig, RoleModels, SettingsConfig } from '../shared/schemas'
 import { AgentStore } from './agents/agents'
 import { Budget } from './budget/spend'
 import { LogWriter } from './logs/logs'
@@ -242,7 +243,8 @@ export class Engine {
     await this.loadSettings()
     await this.registry.load()
     this.warnAliases()
-    void this.discoverModels()
+    const discovery = this.discoverModels()
+    void discovery
     // providers with `concurrency: auto` (Strata) follow the slot count their server reports: asked now and every few seconds,
     // so starting Strata with a "4 at once" or a "one at a time" script needs no change in providers.md
     await this.syncSlots()
@@ -257,6 +259,7 @@ export class Engine {
     }
     await this.agents.loadAll((file, err) => this.log(`invalid agent file ${file}: ${err.message}`))
     this.knownAgents = new Set(this.agents.list().map((a) => a.id))
+    void discovery.then(() => this.warnFormatModels()) // SCP-78: once the discovered models are known
     this.scheduler.start()
     await this.pipeline.start()
     await this.budget.writeSummary().catch(() => undefined)
@@ -456,6 +459,18 @@ export class Engine {
         apply(await fs.readFile(file, 'utf8'), file)
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') this.log(`config/${name}.md: ${(err as Error).message}`)
+      }
+    }
+  }
+
+  /** SCP-78: logs a format `models` entry that names a role or a model nothing knows (it is still copied as written; the router drops what it cannot use). */
+  private warnFormatModels(): void {
+    for (const f of this.formats) {
+      for (const [role, v] of Object.entries(f.models ?? {})) {
+        if (!(ROLES as readonly string[]).includes(role) && !(role in this.registry.roles.roles) && !this.agents.list().some((a) => a.data.role === role)) {
+          this.log(`formats.md: ${f.id}: unknown role "${role}"`)
+        }
+        for (const ref of roleModelList(v)) if (!this.registry.getModel(ref)) this.log(`formats.md: ${f.id}: unknown model "${ref}" for ${role}`)
       }
     }
   }
@@ -842,6 +857,40 @@ export class Engine {
     return hit.models[role]?.length ? hit.models[role] : undefined
   }
 
+  /**
+   * SCP-78: the models a job of the book would try per role and where they come from, first layer that has models wins:
+   * book (its own `role_models`), format (copied from the format's defaults, see `format_defaults`), agent (a hired agent of the role with a model),
+   * role (roles.md) and global (the shared fallbacks, then the last resort). Reads book.md and writes nothing.
+   */
+  async effectiveModels(book: string): Promise<Record<string, EffectiveModel>> {
+    const data = (await this.books.read(book))?.data
+    const own = data?.role_models ?? {}
+    const marked = new Set(data?.format_defaults?.roles ?? [])
+    const roles = new Set([...Object.keys(this.registry.roles.roles), ...Object.keys(own)])
+    const out: Record<string, EffectiveModel> = {}
+    for (const role of [...roles].sort()) {
+      const mine = roleModelList(own[role])
+      if (mine.length) {
+        out[role] = { models: mine, source: marked.has(role) ? 'format' : 'book' }
+        continue
+      }
+      const agentModels = [...new Set(this.agents.list().filter((a) => a.data.role === role && a.data.model).map((a) => this.registry.resolve(a.data.model!)))]
+      if (agentModels.length) {
+        out[role] = { models: agentModels, source: 'agent' }
+        continue
+      }
+      if (this.registry.roles.roles[role]?.models.length) {
+        out[role] = { models: this.registry.roleModelRefs(role), source: 'role' }
+        continue
+      }
+      const global = this.registry.fallbackRefs().map((r) => this.registry.resolve(r))
+      const last = this.registry.lastResort()?.ref
+      if (last && !global.includes(last)) global.push(last)
+      out[role] = { models: global, source: 'global' }
+    }
+    return out
+  }
+
   /** SCP-62: `no_local_fallback` of the book, else of the story the job comes from (from the same caches as the book's models). */
   private async noLocalFallback(book: string | null | undefined, idea: string | null | undefined): Promise<boolean> {
     if (book) {
@@ -904,7 +953,16 @@ export class Engine {
     const value = roleModelValueOf(list)
     if (value !== undefined) next[role] = value
     else delete next[role]
-    await this.books.update(book, () => ({ role_models: next }))
+    await this.books.update(book, (data) => {
+      data.role_models = next
+      // SCP-78: a role set by hand is no longer the format's
+      const fd = data.format_defaults as FormatDefaults | undefined
+      if (fd?.roles?.includes(role)) {
+        const roles = fd.roles.filter((r) => r !== role)
+        if (roles.length === 0 && !fd.style) delete data.format_defaults
+        else data.format_defaults = { ...fd, roles }
+      }
+    })
     // refill the cache with the new map (the prompt window of a running job reads it at once)
     this.bookModels.set(book, { at: Date.now(), models: Engine.listsOf(next), noLocalFallback: this.bookModels.get(book)?.noLocalFallback ?? b.data.no_local_fallback === true })
     this.log(`book ${book}: ${role} ${list.length ? `uses ${list.join(', ')}` : 'back to its role list'}`)
@@ -1015,7 +1073,10 @@ export class Engine {
           this.warnAliases()
           this.scheduler.changeModel() // running jobs follow changed default models or their order
         }
-        else if (name === 'quality' || name === 'formats') await this.loadQualityAndFormats()
+        else if (name === 'quality' || name === 'formats') {
+          await this.loadQualityAndFormats()
+          if (name === 'formats') this.warnFormatModels()
+        }
       }
     } catch (err) {
       this.log(`could not reload ${e.rel}: ${(err as Error).message} (keeping the previous version)`)
@@ -1191,10 +1252,19 @@ export class Engine {
     if (fmt?.article && brief.sourceBook) throw new Error('an article cannot adapt a book (source_book is for visual novel scripts and screenplays)')
   }
 
+  /** SCP-78: copies the defaults (`models`, `style`) of the brief's format into the brief where it leaves them unset, and marks them in `formatDefaults`. No format: unchanged. */
+  private withFormatDefaults(brief: StoryBrief): StoryBrief {
+    const fmt = this.formats.find((f) => f.id === brief.format)
+    if (!fmt && !brief.formatDefaults) return brief
+    const r = applyFormatDefaults(fmt, { models: brief.models, style: brief.style, formatDefaults: brief.formatDefaults })
+    const { models: _m, formatDefaults: _fd, ...rest } = brief
+    return { ...rest, style: r.style, ...(r.models ? { models: r.models } : {}), ...(r.formatDefaults ? { formatDefaults: r.formatDefaults } : {}) }
+  }
+
   /** Creates a story from a brief. Throws when the brief is empty, or names an article format and a topic that is not a newspaper section (or the other way round). */
   async addStory(brief: StoryBrief): Promise<IdeaFile> {
     await this.checkArticleBrief(brief)
-    brief = await this.withSeries(brief)
+    brief = this.withFormatDefaults(await this.withSeries(brief))
     const idea = await this.ideas.createStory(brief)
     this.log(`story "${idea.title}" added (${idea.slug})`)
     await this.emitIdeas()
@@ -1241,7 +1311,7 @@ export class Engine {
   /** Replaces the brief of a story. Throws when there is no such story, or a book was already started from it. */
   async updateStory(slug: string, brief: StoryBrief): Promise<IdeaFile> {
     await this.checkArticleBrief(brief)
-    brief = await this.withSeries(brief, (await this.ideas.list()).find((i) => i.slug === slug))
+    brief = this.withFormatDefaults(await this.withSeries(brief, (await this.ideas.list()).find((i) => i.slug === slug)))
     const idea = await this.ideas.updateStory(slug, brief)
     this.log(`story "${idea.title}" changed (${idea.slug})`)
     await this.emitIdeas()

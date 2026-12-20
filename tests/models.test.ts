@@ -20,6 +20,7 @@ import { ModelRouter, isDailyLimitError, isRefusedRequest, isRetiredModelError, 
 import { BudgetError, collect, httpError, isAbortError, ProviderError } from '../src/engine/models/types'
 import type { ChatEvent } from '../src/engine/models/types'
 import { initDataFolder } from '../src/engine/store/dataFolder'
+import { applyFormatDefaults } from '../src/shared/formatDefaults'
 import { parseMd } from '../src/shared/md'
 import type { EngineEvent } from '../src/shared/protocol'
 import { seedDir, writeTestConfig } from './helpers'
@@ -1406,5 +1407,25 @@ describe('fallbacks as an open list (SCP-19)', () => {
     expect(registry.roleModelRefs('continuity-checker')).toEqual(['deepseek/deepseek-flash', 'strata/default-low', 'lmstudio/gemma-4-e4b-it-ultra-uncensored-heretic'])
     // the humanizer gains the local rows
     expect(registry.roleModelRefs('humanizer')).toEqual(three)
+  })
+})
+
+describe('applyFormatDefaults (SCP-78)', () => {
+  it('fills only unset roles and an empty style, marks what it copied, drops another format\'s defaults, and is idempotent', () => {
+    const a = { id: 'fable', models: { writer: ['x/opus', 'x/sonnet'], humanizer: 'x/sonnet' }, style: 'Plain and warm.' }
+    // the owner's writer stays; the humanizer and the style come from the format
+    const first = applyFormatDefaults(a, { models: { writer: 'x/mine' }, style: '' })
+    expect(first).toEqual({ models: { writer: 'x/mine', humanizer: 'x/sonnet' }, style: 'Plain and warm.', formatDefaults: { format: 'fable', roles: ['humanizer'], style: true } })
+    expect(applyFormatDefaults(a, { models: first.models, style: first.style, formatDefaults: first.formatDefaults })).toEqual(first)
+    // a given style is kept, and nothing copied means no marker
+    expect(applyFormatDefaults({ id: 'fable', style: 'Plain.' }, { style: 'Mine.' })).toEqual({ style: 'Mine.' })
+    // the marker of format A applied with format B: A's roles and style go, the owner's writer stays, B's fill in
+    const b = { id: 'novella', models: { architect: 'x/opus' }, style: undefined }
+    expect(applyFormatDefaults(b, { models: first.models, style: first.style, formatDefaults: first.formatDefaults })).toEqual({
+      models: { writer: 'x/mine', architect: 'x/opus' },
+      style: '',
+      formatDefaults: { format: 'novella', roles: ['architect'], style: false }
+    })
+    expect(applyFormatDefaults(undefined, { models: first.models, style: first.style, formatDefaults: first.formatDefaults })).toEqual({ models: { writer: 'x/mine' }, style: '' })
   })
 })

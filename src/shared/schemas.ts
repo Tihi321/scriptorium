@@ -191,6 +191,18 @@ export const qualitySchema = configBase('quality').extend({
   weights: z.record(z.string(), z.number().nonnegative()).default({})
 })
 
+/** One model (`provider/model`) or an ordered list of them: what a role maps to in `role_models` (SCP-61). One model is written as a string, two or more as a list. */
+export const roleModelValue = z.union([z.string(), z.array(z.string()).min(1)])
+export type RoleModelValue = z.infer<typeof roleModelValue>
+
+/** SCP-78: which parts of a story or book were copied from its format's defaults (`models`, `style` in config/formats.md). */
+export const formatDefaultsSchema = z.object({
+  format: z.string(),
+  roles: z.array(z.string()).default([]),
+  style: z.boolean().default(false)
+})
+export type FormatDefaults = z.output<typeof formatDefaultsSchema>
+
 export const formatEntrySchema = z.looseObject({
   id: z.string().min(1),
   name: z.string(),
@@ -273,7 +285,11 @@ export const formatEntrySchema = z.looseObject({
   /** Overrides the default reviewer list. */
   reviewers: z.array(z.string()).optional(),
   /** Instructions for writers and editors, added to the prompts. */
-  guidance: z.string().default('')
+  guidance: z.string().default(''),
+  /** SCP-78: role -> model(s) copied into a new story or book of this format where it leaves the role unset (a snapshot: later edits never reach existing books). */
+  models: z.record(z.string(), roleModelValue).optional(),
+  /** SCP-78: default `## Style` (voice, tone, point of view) of a story brief of this format, copied where the brief has none. */
+  style: z.string().optional()
 })
 
 export const formatsSchema = configBase('formats').extend({
@@ -343,9 +359,6 @@ export const agentSchema = z.looseObject({
 
 // ---- jobs ----
 
-/** One model (`provider/model`) or an ordered list of them: what a role maps to in `role_models` (SCP-61). One model is written as a string, two or more as a list. */
-export const roleModelValue = z.union([z.string(), z.array(z.string()).min(1)])
-export type RoleModelValue = z.infer<typeof roleModelValue>
 export type RoleModels = Record<string, RoleModelValue>
 
 /** The models of a `role_models` value in order: trimmed, empty entries and duplicates dropped. A missing value is an empty list. */
@@ -380,6 +393,8 @@ export const ideaSchema = z.looseObject({
   format: z.string().nullable().default(null),
   /** Role -> `provider/model` (or an ordered list of them) for the book made from this story (copied to the book's `role_models`). */
   role_models: z.record(z.string(), roleModelValue).optional(),
+  /** SCP-78: the roles (and style) of this story that were copied from its format's defaults. */
+  format_defaults: formatDefaultsSchema.optional(),
   book: z.string().nullable().default(null),
   /** Series slug (a file in series/). The book made from this story is a book of that series. */
   series: z.string().optional(),
@@ -458,6 +473,8 @@ export const bookSchema = z.looseObject({
    * (`models` in book.md is the count of jobs per model, written by the engine.)
    */
   role_models: z.record(z.string(), roleModelValue).default({}),
+  /** SCP-78: the roles (and style) copied from the format's defaults when the book was made; `set_book_model` on a role removes it from here. */
+  format_defaults: formatDefaultsSchema.optional(),
   /** SCP-61: the jobs a shared fallback answered instead of the book's own models (newest last, at most 20): shown in `get_book` as `modelDeviations`. */
   model_deviations: z
     .array(z.object({ at: z.string(), job: z.string(), role: z.string(), model: z.string(), wanted: z.array(z.string()).default([]), reason: z.string().default('') }))

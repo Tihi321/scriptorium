@@ -249,11 +249,11 @@ export function registerTools(server: McpServer, engine: Engine): void {
 
   server.registerTool(
     'get_book',
-    { description: 'One book in full: stage, chapters, words, score, team, last steps, cover and EPUB state, `paths` (absolute paths of the folder, EPUB, cover, reader, article page and chapters, null when not there; the relative fields stay), and the owner story brief it was made from (if any).', inputSchema: { book: z.string().describe('Book slug') }, annotations: READ },
+    { description: 'One book in full: stage, chapters, words, score, team, last steps, cover and EPUB state, `paths` (absolute paths of the folder, EPUB, cover, reader, article page and chapters, null when not there; the relative fields stay), the owner story brief it was made from (if any), and `effectiveModels`: per role the models a job would try and their source (`book`: set by hand or by add_story models; `format`: copied from the format\'s defaults in config/formats.md when the story or book was made; `agent`: the model of a hired agent; `role`: roles.md; `global`: the shared fallbacks).', inputSchema: { book: z.string().describe('Book slug') }, annotations: READ },
     run(async ({ book: slug }: { book: string }) => {
       await needBook(slug)
       const summary = (await bookSummary(engine.books, slug, await topics()))!
-      return { ...(await book(slug)), paths: await bookPaths(slug, summary), brief: await engine.books.brief(slug) }
+      return { ...(await book(slug)), paths: await bookPaths(slug, summary), brief: await engine.books.brief(slug), effectiveModels: await engine.effectiveModels(slug) }
     })
   )
 
@@ -577,7 +577,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
         plot: z.string().optional().describe('Plot points, in any detail you like'),
         characters: z.array(characterSchema).optional(),
         setting: z.string().optional(),
-        style: z.string().optional().describe('Voice, tone, point of view'),
+        style: z.string().optional().describe('Voice, tone, point of view. Empty: the `style` of the format (config/formats.md), if it has one'),
         sections: z.array(sectionSchema).optional().describe('Any extra headed text (themes, rules of the world, ...)'),
         format: z.string().optional().describe('A format id from config/formats.md. Empty: the editor-in-chief picks. "article" or "feature-article" writes a researched newspaper article (use a topic of kind article, e.g. news-technology; the title is the headline, the premise the subject and angle): it has no cover and no EPUB and appears in list_articles'),
         topic: z.string().optional().describe('A topic id from list_topics. A newspaper section (kind article) only takes article formats, and article formats only take a newspaper section'),
@@ -592,7 +592,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
         byline: z.string().optional().describe('The name the book shows as its author on the cover, in the EPUB and on its title page (e.g. the owner). Left out: the byline default of config/settings.md, else the pen name of the writer agent. The agent stays named in the credits line'),
         line: z.string().optional().describe('A book line: the id of a file in prompts/_lines/ with the rules for this kind of book (every agent of the book gets them). The story does not start while the file is missing'),
         lineRef: z.string().optional().describe('The reference of the line (a file refs/<folder>/<id>.md, the folder named by the line file): reference notes and a list of names the book must not use. Needed when the line names a refs folder'),
-        models: modelsSchema.optional().describe('Models for this book only, role -> a provider/model or an ordered list of them, e.g. {"writer": "client/claude-code", "publisher": ["acp/antigravity/gemini-4-argon", "acp/claude/claude-sonnet-5"]}. Its jobs of that role try them in order first; any agent of the role takes them. A job a shared fallback answers instead writes a DEVIATION line to the book log and `modelDeviations` in get_book')
+        models: modelsSchema.optional().describe('Models for this book only, role -> a provider/model or an ordered list of them. Roles you leave out take the `models` of the story\'s format from config/formats.md, if it has them (copied now, marked in the story\'s `format_defaults`). E.g. {"writer": "client/claude-code", "publisher": ["acp/antigravity/gemini-4-argon", "acp/claude/claude-sonnet-5"]}. Its jobs of that role try them in order first; any agent of the role takes them. A job a shared fallback answers instead writes a DEVIATION line to the book log and `modelDeviations` in get_book')
       }
     },
     run(
@@ -652,7 +652,7 @@ export function registerTools(server: McpServer, engine: Engine): void {
     'update_story',
     {
       description:
-        'Change a story that no book has started yet. Only the fields you give change. `characters` replaces the whole list; `add_characters` adds characters (one with a name that is already there is replaced). An empty string clears a text field.',
+        'Change a story that no book has started yet. Only the fields you give change. `characters` replaces the whole list; `add_characters` adds characters (one with a name that is already there is replaced). An empty string clears a text field. Roles in `models` and a `style` left empty are filled again from the story\'s format (`models`, `style` in config/formats.md); giving `models` or `style` makes them yours.',
       inputSchema: {
         story: z.string().describe('Story slug'),
         title: z.string().optional(),
@@ -703,6 +703,8 @@ export function registerTools(server: McpServer, engine: Engine): void {
         if (a.models !== undefined) {
           if (Object.keys(normModels(a.models)).length) brief.models = normModels(a.models)
           else delete brief.models
+          // SCP-78: the new map is the owner's; roles the format filled before are no longer marked
+          if (brief.formatDefaults) brief.formatDefaults = { ...brief.formatDefaults, roles: [] }
         }
         if (a.humanize === false) brief.humanize = false
         else if (a.humanize === true) delete brief.humanize
@@ -716,7 +718,10 @@ export function registerTools(server: McpServer, engine: Engine): void {
         if (a.premise !== undefined) brief.premise = a.premise
         if (a.plot !== undefined) brief.plot = a.plot
         if (a.setting !== undefined) brief.setting = a.setting
-        if (a.style !== undefined) brief.style = a.style
+        if (a.style !== undefined) {
+          brief.style = a.style
+          if (brief.formatDefaults) brief.formatDefaults = { ...brief.formatDefaults, style: false }
+        }
         if (a.sections !== undefined) brief.sections = a.sections
         if (a.characters !== undefined) brief.characters = a.characters.filter((c) => c.name.trim()).map(toCharacter)
         for (const c of a.add_characters ?? []) {

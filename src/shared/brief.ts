@@ -1,7 +1,7 @@
 import { parsePuzzleEntries } from './puzzles'
 import type { PuzzleEntry } from './puzzles'
-import { roleModelList, roleModelValueOf } from './schemas'
-import type { RoleModels } from './schemas'
+import { formatDefaultsSchema, roleModelList, roleModelValueOf } from './schemas'
+import type { FormatDefaults, RoleModels } from './schemas'
 /**
  * The owner's story brief. A story is a file in ideas/ (and, once a book is started, books/<slug>/brief.md). Its body is
  * markdown sections, so it can be edited by hand. The engine, the UI and MCP all read and write it through this module.
@@ -41,6 +41,8 @@ export interface StoryBrief {
   seriesIndex?: number
   /** Role -> `provider/model`, or an ordered list of them, for the book made from this story (frontmatter `role_models`). */
   models?: RoleModels
+  /** SCP-78: the roles of `models` (and whether `style`) copied from the format's defaults (frontmatter `format_defaults`). */
+  formatDefaults?: FormatDefaults
   /** Slug of a published book this story adapts (frontmatter `source_book`): the script writer's story. */
   sourceBook?: string
   /** `false`: the book gets no humanizer pass (frontmatter `humanize: false`). Unset: the format decides. */
@@ -191,5 +193,7 @@ export function briefOf(data: Record<string, unknown>, body: string): StoryBrief
     )
     if (Object.keys(models).length) brief.models = models
   }
+  const fd = formatDefaultsSchema.safeParse(data.format_defaults)
+  if (fd.success) brief.formatDefaults = fd.data
   return brief
 }

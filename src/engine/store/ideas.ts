@@ -39,6 +39,7 @@ const briefFields = (b: StoryBrief) => ({
   ...(b.genre?.trim() ? { genre: b.genre.trim() } : {}),
   ...(b.series?.trim() ? { series: b.series.trim(), ...(b.seriesIndex ? { series_index: b.seriesIndex } : {}) } : {}),
   ...(b.models && Object.keys(b.models).length ? { role_models: b.models } : {}),
+  ...(b.formatDefaults ? { format_defaults: b.formatDefaults } : {}),
   ...(b.humanize === false ? { humanize: false } : {}),
   ...(b.noLocalFallback === true ? { no_local_fallback: true } : {}),
   ...(b.byline?.trim() ? { byline: b.byline.trim() } : {}),
@@ -141,7 +142,7 @@ export class IdeaStore {
     const doc = parseMd(await fs.readFile(idea.file, 'utf8'), idea.file)
     const fixed = !!brief.title.trim()
     const title = fixed ? brief.title.trim() : briefLabel(brief) || 'Untitled story'
-    const { format: _f, topic: _t, genre: _g, title_fixed: _x, role_models: _m, series: _s, series_index: _si, humanize: _h, no_local_fallback: _nl, byline: _bl, source_book: _sb, line: _ln, line_ref: _lr, ...rest } = doc.data
+    const { format: _f, topic: _t, genre: _g, title_fixed: _x, role_models: _m, format_defaults: _fd, series: _s, series_index: _si, humanize: _h, no_local_fallback: _nl, byline: _bl, source_book: _sb, line: _ln, line_ref: _lr, ...rest } = doc.data
     const data = { ...rest, kind: 'idea', title, ...(fixed ? { title_fixed: true } : {}), ...briefFields(brief) }
     const body = renderBrief(brief)
     await writeMd(idea.file, data, '\n' + body + '\n')
