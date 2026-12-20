@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 request: REQ-0044
 repos: [scriptorium]
 branch: SCP-78_format-defaults
