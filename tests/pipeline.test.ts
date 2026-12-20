@@ -542,6 +542,21 @@ describe('choosing what to write', () => {
     expect(after.replace(/^(status|book): .*\r?\n/gm, '')).toBe(ideaBefore.replace(/^(status|book): .*\r?\n/gm, ''))
   }, 90000)
 
+  it('a generated idea gives the agents only the format style (SCP-78), never its own text as the owner brief', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { BookStore } = await import('../src/engine/pipeline/books')
+    const dir = await mkdtemp(path.join(tmpdir(), 'scp78-'))
+    const books = new BookStore(dir)
+    const brief = (slug: string, source: string, body: string) => writeMd(books.file(slug, 'brief.md'), { kind: 'brief', source }, body)
+    await brief('gen', 'generated', '\n## Style\n\nSoft and slow.\n\n## Premise\n\nA model-written pitch.\n')
+    await brief('gen-plain', 'generated', '\nA model-written pitch.\n')
+    await brief('own', 'user', '\n## Premise\n\nA fox rings a bell.\n')
+    expect(await books.brief('gen')).toMatchObject({ style: 'Soft and slow.', premise: '', plot: '', title: '' })
+    expect(await books.brief('gen-plain')).toBeNull()
+    expect((await books.brief('own'))?.premise).toBe('A fox rings a bell.')
+  })
+
   it('the byline default of settings.md is copied into book.md; the EPUB shows it, the credits line keeps the writer', async () => {
     env = await makePipelineEnv({
       activate: ['jfic-bedtime-and-dreams'],

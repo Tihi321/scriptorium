@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { briefOf, isEmptyBrief } from '../../shared/brief'
+import { briefOf, emptyBrief, isEmptyBrief } from '../../shared/brief'
 import { displayAuthor } from '../../shared/byline'
 import type { StoryBrief } from '../../shared/brief'
 import { parseMd, parseMdWith } from '../../shared/md'
@@ -252,7 +252,7 @@ export class BookStore {
 
   /**
    * The owner's story brief of a book: books/<slug>/brief.md, else (older books) the body of the idea it started from.
-   * Null when the book came from a generated idea or from none, or the brief says nothing.
+   * Null when the book came from none or the brief says nothing. A generated idea's brief gives only its style (the format's, SCP-78), or null without one.
    */
   async brief(slug: string): Promise<StoryBrief | null> {
     let text = await this.readText(slug, 'brief.md')
@@ -266,8 +266,9 @@ export class BookStore {
       }
     }
     const doc = parseMd(text)
-    if (doc.data.source === 'generated') return null
     const brief = briefOf(doc.data, doc.body)
+    // a generated idea's text is model-written, so it is not the owner's brief; only the style (SCP-78: copied in from the format at start_book) is kept
+    if (doc.data.source === 'generated') return brief.style.trim() ? { ...emptyBrief(), style: brief.style } : null
     return isEmptyBrief(brief) ? null : brief
   }
 

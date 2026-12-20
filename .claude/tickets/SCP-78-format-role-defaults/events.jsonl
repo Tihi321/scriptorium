@@ -1,0 +1,5 @@
+{"ts":"2026-12-20T08:26:32Z","actor":"implement","type":"implement.started","request":"REQ-0044","ticket":"SCP-78-format-role-defaults","detail":"branch SCP-78_format-defaults from origin/master aad7010"}
+{"ts":"2026-12-20T08:26:32Z","actor":"implement","type":"slice.started","request":"REQ-0044","ticket":"SCP-78-format-role-defaults","detail":"one implementer for T1 and T2","data":{"tasks":["T1","T2"]}}
+{"ts":"2026-12-20T08:35:43Z","actor":"implement","type":"slice.done","request":"REQ-0044","ticket":"SCP-78-format-role-defaults","detail":"T1 4b8c1a8, T2 fb30187","data":{"tasks":["T1","T2"]}}
+{"ts":"2026-12-20T08:35:44Z","actor":"implement","type":"verify.passed","request":"REQ-0044","ticket":"SCP-78-format-role-defaults","detail":"typecheck, lint, vitest 782/782, test:recovery 1/1; diff reviewed"}
+{"ts":"2026-12-20T08:35:44Z","actor":"implement","type":"changelog.written","request":"REQ-0044","ticket":"SCP-78-format-role-defaults","detail":"changelog.md; status stays in-progress for the director checker"}
