@@ -37,6 +37,7 @@ export function bookSummary(slug: string, o: Partial<BookSummary> = {}): BookSum
     stage: 'drafting',
     paused: false,
     modelDeviations: [],
+    roleModels: {},
     noLocalFallback: false,
     chaptersWritten: 1,
     chaptersPlanned: 1,

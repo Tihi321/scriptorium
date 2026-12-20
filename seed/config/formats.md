@@ -471,6 +471,8 @@ The kinds of book the factory can make. The editor-in-chief picks one for each b
 - `read_aloud`: the read-aloud reviewer checks how it sounds when read out loud.
 - `age_band`: used in prompts and metadata.
 - `guidance`: instructions added to the writer and reviewer prompts.
+- `models` (optional): role -> `provider/model` or an ordered list of them, the default model map of this format. It is copied into a story or book of this format only where the story leaves the role unset, when the story is added (`add_story`, `update_story`) and when its book starts; after that it is the story's or book's own `role_models`, so editing it here never changes a story already added, a running book or an old book. `get_book` shows each role's source in `effectiveModels`. The seed has no values: model refs depend on the machine.
+- `style` (optional): free text (voice, tone, point of view), copied the same way into the story's `## Style` where the story has none.
 - `long`: use the book memory (see below). `max_rounds`: rewrite rounds for this format (default: `quality.max_rounds`).
 - `linked-collection` is a short format on purpose: each chapter is a whole story, reviewed with the format guidance against the whole book, with no act reviews, tension scoring or thread check.
 - `nonfiction`: the non-fiction variant. Research for every chapter (required), a fact base in `factbase/` instead of a story bible, non-fiction prompts (`*_nf.md` in `prompts/`), the fact-checker in place of the continuity checker (it must pass), and a references section at the end of the EPUB and the reader. Non-fiction formats are short books (not `long`).

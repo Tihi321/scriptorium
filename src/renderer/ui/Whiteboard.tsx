@@ -180,6 +180,20 @@ function BookInfo({ book, onIt }: { book: BookView; onIt: number }) {
           <span data-testid="book-no-local">off: own models and cloud fallbacks only</span>
         </>
       )}
+      {Object.keys(b.roleModels).length > 0 && (
+        <>
+          <span>Models</span>
+          <span data-testid="book-models" title={Object.entries(b.roleModels).map(([role, m]) => `${role}: ${m.models.join(', ')}${m.source === 'format' ? ' (format)' : ''}`).join('\n')}>
+            {Object.entries(b.roleModels).map(([role, m]) => (
+              <div key={role}>
+                {role.replace(/-/g, ' ')}: {m.models[0]!.split('/').pop()}
+                {m.models.length > 1 ? ` +${m.models.length - 1}` : ''}
+                {m.source === 'format' ? ' (format)' : ''}
+              </div>
+            ))}
+          </span>
+        </>
+      )}
       {b.team.length > 0 && (
         <>
           <span>Team</span>

@@ -3,6 +3,7 @@ import { readReaderPages } from './publish/reader'
 import { briefOf } from '../shared/brief'
 import { displayAuthor } from '../shared/byline'
 import type { AgentSummary, BookSummary, FormatSummary, IdeaSummary, ModelSummary, ProviderSummary, SeriesSummary, ServerStatus, TopicSummary } from '../shared/protocol'
+import { roleModelList } from '../shared/schemas'
 import type { FormatEntry } from '../shared/schemas'
 import type { AgentDef } from './agents/agents'
 import type { BookStore } from './pipeline/books'
@@ -110,6 +111,11 @@ export async function bookSummary(books: BookStore, slug: string, topics: TopicR
     round: d.round,
     reasons: d.reasons,
     modelDeviations: d.model_deviations,
+    roleModels: Object.fromEntries(
+      Object.entries(d.role_models)
+        .map(([role, v]) => [role, { models: roleModelList(v), source: d.format_defaults?.roles.includes(role) ? ('format' as const) : ('book' as const) }] as const)
+        .filter(([, e]) => e.models.length > 0)
+    ),
     noLocalFallback: d.no_local_fallback === true,
     ...teamOf(await books.readMade(slug)),
     words: chapters.reduce((s, c) => s + c.words, 0),

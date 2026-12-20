@@ -5,7 +5,8 @@ import { z } from 'zod'
 import type { EngineEvent } from '../../shared/protocol'
 import { displayAuthor } from '../../shared/byline'
 import type { FactoryConfig, FormatEntry, QualityConfig } from '../../shared/schemas'
-import { briefOf, briefPromptText } from '../../shared/brief'
+import { briefOf, briefPromptText, parseBrief, renderBrief } from '../../shared/brief'
+import { applyFormatDefaults } from '../../shared/formatDefaults'
 import { parseMd } from '../../shared/md'
 import { coverGenre, genreClass, writeCoverHtml } from '../publish/cover'
 import { parseScreenplay, runtimeOf } from '../publish/screenplay'
@@ -604,6 +605,14 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
     const title = fixedTitle || r.value.title.replace(/^["'“”]+|["'“”]+$/g, '').trim()
     const slug = await d.books.freeSlug(title)
     const byline = idea?.data.byline?.trim() || d.getByline?.().trim() || ''
+    // SCP-78: the format is final: its default models and style fill what the story leaves unset (a snapshot; ideas/<slug>.md stays as it is)
+    const ideaBrief = idea ? parseBrief(idea.body) : null
+    const snap = applyFormatDefaults(fmt, { models: idea?.data.role_models, style: ideaBrief?.style ?? '', formatDefaults: idea?.data.format_defaults })
+    if (snap.formatDefaults) {
+      const fresh = snap.formatDefaults.roles.filter((r) => !idea?.data.format_defaults?.roles.includes(r))
+      const freshStyle = snap.formatDefaults.style && !idea?.data.format_defaults?.style
+      if (fresh.length || freshStyle) d.log(`start_book: format ${fmt.id} defaults for ${fresh.join(', ')}${freshStyle ? `${fresh.length ? ' and ' : ''}style` : ''}`)
+    }
     await d.books.create(
       slug,
       {
@@ -627,7 +636,8 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
         ...(byline ? { byline } : {}),
         target_words: target,
         ...(sourceWords ? { target_from_source_words: sourceWords } : {}),
-        ...(idea && idea.data.role_models && typeof idea.data.role_models === 'object' ? { role_models: idea.data.role_models } : {}),
+        ...(snap.models ? { role_models: snap.models } : {}),
+        ...(snap.formatDefaults ? { format_defaults: snap.formatDefaults } : {}),
         ...(idea?.data.series ? { series: idea.data.series, ...(idea.data.series_index ? { series_index: idea.data.series_index } : {}) } : {}),
         idea: idea?.slug ?? null,
         created: new Date().toISOString(),
@@ -637,8 +647,19 @@ export function registerHandlers(sched: Scheduler, d: PipelineDeps): void {
     )
     if (idea) {
       // the book keeps its own copy of the story: the agents read it from there, and a hand edit applies from the next job
-      const { status: _status, book: _book, ...kept } = idea.data
-      await writeMd(d.books.file(slug, 'brief.md'), { ...kept, kind: 'brief', idea: idea.slug }, '\n' + idea.body + '\n')
+      const { status: _status, book: _book, role_models: _rm, format_defaults: _fd, ...kept } = idea.data
+      let briefBody = idea.body
+      if (snap.style !== ideaBrief!.style) {
+        // the style came from the format at this step (or an earlier format's style was dropped)
+        const pb = parseBrief(idea.body)
+        pb.style = snap.style
+        briefBody = renderBrief(pb)
+      }
+      await writeMd(
+        d.books.file(slug, 'brief.md'),
+        { ...kept, ...(snap.models ? { role_models: snap.models } : {}), ...(snap.formatDefaults ? { format_defaults: snap.formatDefaults } : {}), kind: 'brief', idea: idea.slug },
+        '\n' + briefBody + '\n'
+      )
       await d.ideas.markUsed(idea, slug)
       const [all, topics] = [await d.ideas.list(), await d.topics.read()]
       d.emit({ type: 'ideas.updated', ideas: ideaSummaries(all, 10, await allIdeaBlocks(d.dataDir, all, topics)) })

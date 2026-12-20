@@ -511,6 +511,52 @@ describe('choosing what to write', () => {
     expect(parseMd(await readFile(path.join(env.dir, 'books', slug, 'brief.md'), 'utf8')).data.role_models).toEqual({ writer: 'w/writer-model' })
   }, 90000)
 
+  it('a story with no format whose format the editor-in-chief picks gets that format\'s models and style in its book, and the story file stays as it was (SCP-78)', async () => {
+    let ideaFile = ''
+    let ideaBefore = ''
+    env = await makePipelineEnv({
+      activate: ['jfic-bedtime-and-dreams'],
+      format: 'bedtime-toddler',
+      beforeStart: async (dir) => {
+        const file = path.join(dir, 'config', 'formats.md')
+        const doc = parseMd(await readFile(file, 'utf8'))
+        const formats = (doc.data.formats as { id: string }[]).map((f) =>
+          f.id === 'bedtime-toddler' ? { ...f, models: { writer: 'r/review-model', humanizer: 'r/review-model' }, style: 'Soft and slow.' } : f
+        )
+        await writeMd(file, { ...doc.data, formats }, doc.body)
+        const { IdeaStore } = await import('../src/engine/store/ideas')
+        const idea = await new IdeaStore(dir).createStory({ title: 'The Bell Fox', premise: 'A fox rings a bell.', plot: '', characters: [], setting: '', style: '', sections: [], models: { writer: 'w/writer-model' } })
+        ideaFile = idea.file
+        ideaBefore = await readFile(idea.file, 'utf8')
+      }
+    })
+    const slug = (await waitFor(async () => (await firstBook(env!)) ?? null, 30000, 'first book'))!
+    const data = (await waitFor(async () => (await bookMd(env!, slug).catch(() => null))?.data.title ? (await bookMd(env!, slug)).data : null, 30000, 'book.md')) as Record<string, unknown>
+    expect(data.role_models).toEqual({ writer: 'w/writer-model', humanizer: 'r/review-model' })
+    expect(data.format_defaults).toEqual({ format: 'bedtime-toddler', roles: ['humanizer'], style: true })
+    const brief = parseMd(await readFile(path.join(env.dir, 'books', slug, 'brief.md'), 'utf8'))
+    expect(brief.body).toContain('## Style\n\nSoft and slow.')
+    expect(brief.data.format_defaults).toEqual(data.format_defaults)
+    // the story file is untouched until the book marks it used: compare everything but the status lines
+    const after = await readFile(ideaFile, 'utf8')
+    expect(after.replace(/^(status|book): .*\r?\n/gm, '')).toBe(ideaBefore.replace(/^(status|book): .*\r?\n/gm, ''))
+  }, 90000)
+
+  it('a generated idea gives the agents only the format style (SCP-78), never its own text as the owner brief', async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { BookStore } = await import('../src/engine/pipeline/books')
+    const dir = await mkdtemp(path.join(tmpdir(), 'scp78-'))
+    const books = new BookStore(dir)
+    const brief = (slug: string, source: string, body: string) => writeMd(books.file(slug, 'brief.md'), { kind: 'brief', source }, body)
+    await brief('gen', 'generated', '\n## Style\n\nSoft and slow.\n\n## Premise\n\nA model-written pitch.\n')
+    await brief('gen-plain', 'generated', '\nA model-written pitch.\n')
+    await brief('own', 'user', '\n## Premise\n\nA fox rings a bell.\n')
+    expect(await books.brief('gen')).toMatchObject({ style: 'Soft and slow.', premise: '', plot: '', title: '' })
+    expect(await books.brief('gen-plain')).toBeNull()
+    expect((await books.brief('own'))?.premise).toBe('A fox rings a bell.')
+  })
+
   it('the byline default of settings.md is copied into book.md; the EPUB shows it, the credits line keeps the writer', async () => {
     env = await makePipelineEnv({
       activate: ['jfic-bedtime-and-dreams'],
