@@ -175,6 +175,8 @@ export interface PipelineEnvOptions {
   shortDrafts?: boolean
   /** The first outline comes back one chapter short of the format's minimum. */
   shortOutline?: boolean
+  /** A story with choices: the first outline leaves chapter 3 without a way in; the repair request (it quotes the rule) gets a sound map. */
+  brokenBranches?: boolean
   /** Keep the seed's humanizer agent, so every chapter gets the humanizer pass. Default false: the other tests run without it. */
   humanizer?: boolean
   /** What the mock humanizer answers: the chapter text it was given and the request. Default: the same chapter with one tic cut. */
@@ -231,6 +233,8 @@ export interface PipelineCounters {
   /** The options each search got (news, days, ...), in the same order as `searches`. */
   searchOptions: { news?: boolean; days?: number }[]
   fetches: string[]
+  /** The messages of each branch-repair request to the architect: [role, content] pairs. */
+  branchRepairs: [string, string][][]
 }
 
 export async function makePipelineEnv(o: PipelineEnvOptions = {}, engineOpts: Partial<EngineOptions> = {}): Promise<TestEnv & { times: number[]; counters: PipelineCounters }> {
@@ -280,7 +284,7 @@ export async function makePipelineEnv(o: PipelineEnvOptions = {}, engineOpts: Pa
   const times: number[] = []
   const logs: string[] = []
   const mock = new MockProvider('mock', { chunkDelayMs: 1, chunks: 3 })
-  const counters: PipelineCounters = { calls: {}, searches: [], searchOptions: [], fetches: [] }
+  const counters: PipelineCounters = { calls: {}, searches: [], searchOptions: [], fetches: [], branchRepairs: [] }
   scriptMock(mock, o, counters)
   const pages = o.pages ?? [
     { url: 'https://example.test/sea-routes', title: 'Sea routes', content: 'The passage from Lisbon to Goa took about six months in the early 1600s, sailing with the monsoon winds around the Cape of Good Hope. '.repeat(3) },
@@ -340,7 +344,7 @@ export async function makePipelineEnv(o: PipelineEnvOptions = {}, engineOpts: Pa
 
 const lastUser = (req: { messages: { role: string; content: string }[] }) => req.messages.filter((m) => m.role === 'user').pop()!.content
 
-function scriptMock(mock: MockProvider, o: PipelineEnvOptions, counters: { calls: Record<string, number> }): void {
+function scriptMock(mock: MockProvider, o: PipelineEnvOptions, counters: { calls: Record<string, number>; branchRepairs: [string, string][][] }): void {
   let ideaN = 0
   let bookN = 0
   const bump = (k: string) => (counters.calls[k] = (counters.calls[k] ?? 0) + 1)
@@ -368,12 +372,16 @@ function scriptMock(mock: MockProvider, o: PipelineEnvOptions, counters: { calls
     const id = /Format id: ([\w-]+)/.exec(text)?.[1] ?? ''
     // the engine's second request when the outline came back too short
     const repair = /but this format needs (\d+) to/.exec(text)
-    const [min] = repair ? [Number(repair[1])] : (/Number of chapters: (\d+) to (\d+)/.exec(text) ?? []).slice(1).map(Number)
+    const branchRepair = /breaks this rule: /.test(text)
+    if (branchRepair) counters.branchRepairs.push(req.messages.map((m) => [m.role, m.content]))
+    const asked = req.messages.map((m) => m.content).join('\n')
+    const [min] = repair ? [Number(repair[1])] : (/Number of chapters: (\d+) to (\d+)/.exec(branchRepair ? asked : text) ?? []).slice(1).map(Number)
     let n = id.startsWith('bedtime') ? 1 : (min ?? 3)
     if (o.shortOutline && !repair && n > 1) n-- // one chapter short, as models often are
     // a story with choices: a binary tree, chapter k leads to 2k and 2k+1, the leaves are endings
-    const branching = text.includes('This book is a story with choices')
-    const choices = (k: number) => [2 * k, 2 * k + 1].filter((to) => to <= n).map((to) => ({ text: `Go the way of part ${to}`, to }))
+    const branching = (branchRepair ? asked : text).includes('This book is a story with choices')
+    const broken = o.brokenBranches && !branchRepair
+    const choices = (k: number) => [2 * k, 2 * k + 1].filter((to) => to <= n && !(broken && to === 3)).map((to) => ({ text: `Go the way of part ${to}`, to }))
     return JSON.stringify({
       chapters: Array.from({ length: n }, (_, i) => ({
         title: `Part ${i + 1}`,
